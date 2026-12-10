@@ -1,0 +1,66 @@
+
+name: Full Repository Backup to Discord
+
+on:
+  push:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create full repository ZIP
+        run: |
+          zip -qr repository-backup.zip . \
+            -x "./.git/*" \
+            -x "./.env" \
+            -x "./.env.*" \
+            -x "./node_modules/*" \
+            -x "./.venv/*" \
+            -x "./venv/*" \
+            -x "./__pycache__/*" \
+            -x "./.pytest_cache/*" \
+            -x "./dist/*" \
+            -x "./build/*" \
+            -x "./coverage/*" \
+            -x "./*.pem" \
+            -x "./*.key" \
+            -x "./*.dem"
+
+          ls -lh repository-backup.zip
+
+      - name: Send backup to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          COMMIT_URL="$SERVER_URL/$REPOSITORY/commit/$COMMIT_SHA"
+
+          PAYLOAD=$(jq -n \
+            --arg repo "$REPOSITORY" \
+            --arg branch "$BRANCH" \
+            --arg sha "$SHORT_SHA" \
+            --arg url "$COMMIT_URL" \
+            '{
+              content: ("**Full repository backup**\nRepository: " + $repo +
+              "\nBranch: " + $branch +
+              "\nCommit: `" + $sha + "`\n" + $url)
+            }')
+
+          curl --fail-with-body --silent --show-error \
+            -F "payload_json=$PAYLOAD" \
+            -F "files[0]=@repository-backup.zip;type=application/zip" \
+            "$DISCORD_WEBHOOK_URL?wait=true"
